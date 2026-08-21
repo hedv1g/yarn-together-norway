@@ -6,7 +6,7 @@ type Skjerm = "meny" | "spill";
 
 export default function GarnSpill() {
   const [skjerm, setSkjerm] = useState<Skjerm>("meny");
-  const [pair, setPair] = useState<Pair>(PAIRS[0]);
+  const [pair, setPair] = useState<Pair>(PAIRS[0]!);
   const [nivaa, setNivaa] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gameRef = useRef<Game | null>(null);
@@ -39,7 +39,7 @@ export default function GarnSpill() {
     return <Meny pair={pair} setPair={setPair} start={() => setSkjerm("spill")} />;
   }
 
-  const level = LEVELS[nivaa];
+  const level = LEVELS[nivaa]!;
 
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden">

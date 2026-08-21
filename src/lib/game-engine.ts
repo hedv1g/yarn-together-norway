@@ -158,7 +158,7 @@ export class Game {
     this.state = {
       levelIndex,
       garn: 0,
-      totalGarn: LEVELS[levelIndex].garn.length,
+      totalGarn: LEVELS[levelIndex]!.garn.length,
       ferdig: false,
       melding: null,
     };
@@ -166,7 +166,7 @@ export class Game {
   }
 
   loadLevel(i: number) {
-    this.level = LEVELS[i];
+    this.level = LEVELS[i]!;
     const [sx, sy] = this.level.start;
     this.p1 = mk(sx, sy);
     this.p2 = mk(sx + 90, sy);
