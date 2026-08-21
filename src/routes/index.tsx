@@ -1,24 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
+import GarnSpill from "@/components/GarnSpill";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: "Garnbånd – norsk co-op spill for to" },
+      {
+        name: "description",
+        content:
+          "Garnbånd er et norsk samarbeidsspill for to spillere, inspirert av Unravel 2. Velg mellom fire par og kom dere gjennom natten sammen.",
+      },
+      { property: "og:title", content: "Garnbånd – norsk co-op spill for to" },
+      {
+        property: "og:description",
+        content:
+          "To venner bundet sammen med ett garn. Samle garnnøster, sving i tauet og nå målet sammen.",
+      },
+    ],
+  }),
+  component: GarnSpill,
 });
-
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
-  return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
-  );
-}
