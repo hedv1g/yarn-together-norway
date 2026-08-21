@@ -1,0 +1,538 @@
+import { drawCreature } from "./creature-art";
+import type { Pair } from "./pairs";
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+export type Level = {
+  navn: string;
+  hint: string;
+  bredde: number;
+  hoyde: number;
+  start: [number, number];
+  plattformer: Rect[];
+  farer: Rect[];
+  garn: [number, number][];
+  mal: Rect;
+};
+
+export const LEVELS: Level[] = [
+  {
+    navn: "1. Snørullen",
+    hint: "Hold sammen — tauet drar dere mot hverandre.",
+    bredde: 2400,
+    hoyde: 900,
+    start: [120, 640],
+    plattformer: [
+      { x: 0, y: 760, w: 560, h: 140 },
+      { x: 700, y: 700, w: 300, h: 200 },
+      { x: 1120, y: 620, w: 260, h: 280 },
+      { x: 1500, y: 720, w: 380, h: 180 },
+      { x: 1980, y: 640, w: 420, h: 260 },
+      { x: 940, y: 420, w: 180, h: 30 },
+      { x: 1640, y: 460, w: 180, h: 30 },
+    ],
+    farer: [{ x: 560, y: 860, w: 140, h: 40 }],
+    garn: [
+      [420, 690],
+      [1010, 370],
+      [1250, 540],
+      [1700, 410],
+      [2100, 570],
+    ],
+    mal: { x: 2240, y: 520, w: 120, h: 120 },
+  },
+  {
+    navn: "2. Nattgryn",
+    hint: "Trykk ankerknappen for å feste deg — partneren kan svinge i tauet.",
+    bredde: 2600,
+    hoyde: 1000,
+    start: [110, 700],
+    plattformer: [
+      { x: 0, y: 820, w: 420, h: 180 },
+      { x: 620, y: 780, w: 160, h: 220 },
+      { x: 900, y: 640, w: 150, h: 30 },
+      { x: 1180, y: 520, w: 150, h: 30 },
+      { x: 1460, y: 700, w: 220, h: 300 },
+      { x: 1820, y: 560, w: 160, h: 30 },
+      { x: 2100, y: 760, w: 500, h: 240 },
+      { x: 2180, y: 480, w: 200, h: 30 },
+    ],
+    farer: [
+      { x: 420, y: 960, w: 200, h: 40 },
+      { x: 780, y: 960, w: 680, h: 40 },
+      { x: 1680, y: 960, w: 420, h: 40 },
+    ],
+    garn: [
+      [700, 700],
+      [975, 570],
+      [1255, 450],
+      [1895, 490],
+      [2270, 410],
+    ],
+    mal: { x: 2440, y: 640, w: 120, h: 120 },
+  },
+  {
+    navn: "3. Gifttoppen",
+    hint: "Samarbeid: begge må stå i garnnøstet på slutten.",
+    bredde: 2800,
+    hoyde: 1100,
+    start: [110, 800],
+    plattformer: [
+      { x: 0, y: 920, w: 380, h: 180 },
+      { x: 520, y: 860, w: 140, h: 30 },
+      { x: 780, y: 720, w: 140, h: 30 },
+      { x: 1040, y: 580, w: 140, h: 30 },
+      { x: 1320, y: 700, w: 160, h: 400 },
+      { x: 1620, y: 520, w: 140, h: 30 },
+      { x: 1900, y: 400, w: 140, h: 30 },
+      { x: 2180, y: 620, w: 180, h: 30 },
+      { x: 2440, y: 820, w: 360, h: 280 },
+    ],
+    farer: [
+      { x: 380, y: 1060, w: 940, h: 40 },
+      { x: 1480, y: 1060, w: 960, h: 40 },
+    ],
+    garn: [
+      [590, 800],
+      [850, 660],
+      [1110, 520],
+      [1690, 460],
+      [1970, 340],
+      [2250, 560],
+    ],
+    mal: { x: 2600, y: 700, w: 130, h: 120 },
+  },
+];
+
+type Player = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  onGround: boolean;
+  facing: number;
+  anchored: boolean;
+  bob: number;
+};
+
+const G = 1500;
+const SPEED = 320;
+const JUMP = 640;
+const ROPE = 230;
+
+export type GameState = {
+  levelIndex: number;
+  garn: number;
+  totalGarn: number;
+  ferdig: boolean;
+  melding: string | null;
+};
+
+export class Game {
+  private ctx: CanvasRenderingContext2D;
+  private canvas: HTMLCanvasElement;
+  private pair: Pair;
+  private keys = new Set<string>();
+  private raf = 0;
+  private last = 0;
+  private p1!: Player;
+  private p2!: Player;
+  private level!: Level;
+  private taken!: boolean[];
+  private cam = { x: 0, y: 0, z: 1 };
+  private t = 0;
+  public state: GameState;
+  private onState: (s: GameState) => void;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    pair: Pair,
+    levelIndex: number,
+    onState: (s: GameState) => void,
+  ) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d")!;
+    this.pair = pair;
+    this.onState = onState;
+    this.state = {
+      levelIndex,
+      garn: 0,
+      totalGarn: LEVELS[levelIndex]!.garn.length,
+      ferdig: false,
+      melding: null,
+    };
+    this.loadLevel(levelIndex);
+  }
+
+  loadLevel(i: number) {
+    this.level = LEVELS[i]!;
+    const [sx, sy] = this.level.start;
+    this.p1 = mk(sx, sy);
+    this.p2 = mk(sx + 90, sy);
+    this.taken = this.level.garn.map(() => false);
+    this.state = {
+      levelIndex: i,
+      garn: 0,
+      totalGarn: this.level.garn.length,
+      ferdig: false,
+      melding: null,
+    };
+    this.push();
+  }
+
+  private push() {
+    this.onState({ ...this.state });
+  }
+
+  start() {
+    window.addEventListener("keydown", this.kd);
+    window.addEventListener("keyup", this.ku);
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  stop() {
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener("keydown", this.kd);
+    window.removeEventListener("keyup", this.ku);
+  }
+
+  private kd = (e: KeyboardEvent) => {
+    if (
+      [
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "Space",
+        "KeyW",
+        "KeyA",
+        "KeyS",
+        "KeyD",
+      ].includes(e.code)
+    )
+      e.preventDefault();
+    this.keys.add(e.code);
+    if (e.code === "KeyR") this.loadLevel(this.state.levelIndex);
+  };
+  private ku = (e: KeyboardEvent) => this.keys.delete(e.code);
+
+  /** Virtual button support for touch controls. */
+  setKey(code: string, down: boolean) {
+    if (down) this.keys.add(code);
+    else this.keys.delete(code);
+  }
+
+  private loop = (now: number) => {
+    const dt = Math.min(0.032, (now - this.last) / 1000);
+    this.last = now;
+    this.t += dt;
+    this.update(dt);
+    this.render();
+    this.raf = requestAnimationFrame(this.loop);
+  };
+
+  private control(p: Player, left: string, right: string, jump: string, anchor: string, dt: number) {
+    const l = this.keys.has(left);
+    const r = this.keys.has(right);
+    p.anchored = this.keys.has(anchor) && p.onGround;
+    if (p.anchored) {
+      p.vx = 0;
+      return;
+    }
+    const target = (r ? 1 : 0) - (l ? 1 : 0);
+    p.vx += (target * SPEED - p.vx) * Math.min(1, dt * 12);
+    if (target !== 0) p.facing = target;
+    if (this.keys.has(jump) && p.onGround) {
+      p.vy = -JUMP;
+      p.onGround = false;
+    }
+    p.bob += dt * (4 + Math.abs(p.vx) * 0.02);
+  }
+
+  private update(dt: number) {
+    if (this.state.ferdig) return;
+    this.control(this.p1, "KeyA", "KeyD", "KeyW", "KeyS", dt);
+    this.control(this.p2, "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", dt);
+
+    for (const p of [this.p1, this.p2]) {
+      if (p.anchored) {
+        p.vy = 0;
+        continue;
+      }
+      p.vy += G * dt;
+      this.move(p, dt);
+    }
+
+    this.rope(this.p1, this.p2, dt);
+    this.rope(this.p2, this.p1, dt);
+
+    // garn
+    this.level.garn.forEach(([gx, gy], i) => {
+      if (this.taken[i]) return;
+      for (const p of [this.p1, this.p2]) {
+        if (Math.hypot(p.x - gx, p.y - gy) < p.r + 22) {
+          this.taken[i] = true;
+          this.state.garn++;
+          this.push();
+        }
+      }
+    });
+
+    // farer
+    for (const f of this.level.farer) {
+      for (const p of [this.p1, this.p2]) {
+        if (hit(p, f)) {
+          this.state.melding = "Uff! Prøv igjen.";
+          const [sx, sy] = this.level.start;
+          this.p1 = mk(sx, sy);
+          this.p2 = mk(sx + 90, sy);
+          this.push();
+          return;
+        }
+      }
+    }
+    for (const p of [this.p1, this.p2]) {
+      if (p.y > this.level.hoyde + 200) {
+        const [sx, sy] = this.level.start;
+        this.p1 = mk(sx, sy);
+        this.p2 = mk(sx + 90, sy);
+        this.state.melding = "Falt ned! Prøv igjen.";
+        this.push();
+        return;
+      }
+    }
+
+    // mål: begge må være inne
+    const m = this.level.mal;
+    if (hit(this.p1, m) && hit(this.p2, m)) {
+      this.state.ferdig = true;
+      this.state.melding = null;
+      this.push();
+    }
+
+    // kamera
+    const mx = (this.p1.x + this.p2.x) / 2;
+    const my = (this.p1.y + this.p2.y) / 2;
+    const spread = Math.max(Math.abs(this.p1.x - this.p2.x), Math.abs(this.p1.y - this.p2.y));
+    const targetZ = Math.min(1.15, Math.max(0.55, 620 / (spread + 420)));
+    this.cam.z += (targetZ - this.cam.z) * Math.min(1, dt * 3);
+    this.cam.x += (mx - this.cam.x) * Math.min(1, dt * 6);
+    this.cam.y += (my - this.cam.y) * Math.min(1, dt * 6);
+  }
+
+  private move(p: Player, dt: number) {
+    p.x += p.vx * dt;
+    for (const pl of this.level.plattformer) {
+      if (!hit(p, pl)) continue;
+      if (p.vx > 0) p.x = pl.x - p.r;
+      else if (p.vx < 0) p.x = pl.x + pl.w + p.r;
+      p.vx = 0;
+    }
+    p.y += p.vy * dt;
+    p.onGround = false;
+    for (const pl of this.level.plattformer) {
+      if (!hit(p, pl)) continue;
+      if (p.vy > 0) {
+        p.y = pl.y - p.r;
+        p.onGround = true;
+      } else {
+        p.y = pl.y + pl.h + p.r;
+      }
+      p.vy = 0;
+    }
+    if (p.x < p.r) {
+      p.x = p.r;
+      p.vx = 0;
+    }
+    if (p.x > this.level.bredde - p.r) {
+      p.x = this.level.bredde - p.r;
+      p.vx = 0;
+    }
+  }
+
+  /** Tauet: drar `p` mot `other` når det strekkes. Anker holder den andre i pendel. */
+  private rope(p: Player, other: Player, dt: number) {
+    const dx = other.x - p.x;
+    const dy = other.y - p.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d <= ROPE) return;
+    const over = d - ROPE;
+    const nx = dx / d;
+    const ny = dy / d;
+    const share = other.anchored ? 1 : 0.5;
+    p.x += nx * over * share;
+    p.y += ny * over * share;
+    // fjern hastighet langs tauet -> gir pendelfølelse
+    const along = p.vx * nx + p.vy * ny;
+    if (along < 0) {
+      p.vx -= nx * along;
+      p.vy -= ny * along;
+    }
+    p.vx += nx * over * 4 * dt * 60 * 0.15;
+    p.vy += ny * over * 4 * dt * 60 * 0.15;
+  }
+
+  private render() {
+    const ctx = this.ctx;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = this.canvas.clientWidth;
+    const H = this.canvas.clientHeight;
+    if (this.canvas.width !== W * dpr || this.canvas.height !== H * dpr) {
+      this.canvas.width = W * dpr;
+      this.canvas.height = H * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, this.pair.bakgrunn[0]);
+    g.addColorStop(1, this.pair.bakgrunn[1]);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // stjerner / partikler
+    ctx.fillStyle = "rgba(255,255,255,0.25)";
+    for (let i = 0; i < 60; i++) {
+      const sx = (i * 137.5) % W;
+      const sy = ((i * 71.3) % H) * 0.7;
+      const s = 1 + ((i * 13) % 3) * 0.5;
+      ctx.fillRect(sx, sy + Math.sin(this.t * 0.4 + i) * 3, s, s);
+    }
+
+    const z = this.cam.z;
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(z, z);
+    ctx.translate(-this.cam.x, -this.cam.y);
+
+    // plattformer
+    for (const pl of this.level.plattformer) {
+      ctx.fillStyle = "rgba(255,255,255,0.10)";
+      roundRect(ctx, pl.x - 6, pl.y - 6, pl.w + 12, pl.h + 12, 14);
+      ctx.fill();
+      ctx.fillStyle = "rgba(12,14,20,0.92)";
+      roundRect(ctx, pl.x, pl.y, pl.w, pl.h, 10);
+      ctx.fill();
+      ctx.fillStyle = this.pair.garnfarge;
+      roundRect(ctx, pl.x, pl.y, pl.w, 8, 4);
+      ctx.fill();
+    }
+
+    // farer
+    for (const f of this.level.farer) {
+      ctx.fillStyle = "rgba(200,40,60,0.55)";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "rgba(255,120,140,0.8)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let x = f.x; x < f.x + f.w; x += 20) {
+        ctx.lineTo(x, f.y + Math.sin(this.t * 3 + x * 0.05) * 5);
+      }
+      ctx.stroke();
+    }
+
+    // mål
+    const m = this.level.mal;
+    ctx.save();
+    ctx.globalAlpha = 0.55 + Math.sin(this.t * 2) * 0.15;
+    ctx.fillStyle = this.pair.garnfarge;
+    ctx.beginPath();
+    ctx.ellipse(m.x + m.w / 2, m.y + m.h / 2, m.w * 0.55, m.h * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "rgba(255,255,255,0.8)";
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.ellipse(
+        m.x + m.w / 2,
+        m.y + m.h / 2,
+        m.w * 0.5,
+        m.h * (0.2 + i * 0.07),
+        (i * Math.PI) / 5,
+        0,
+        Math.PI * 2,
+      );
+      ctx.stroke();
+    }
+
+    // garn
+    this.level.garn.forEach(([gx, gy], i) => {
+      if (this.taken[i]) return;
+      const yy = gy + Math.sin(this.t * 2 + i) * 6;
+      ctx.beginPath();
+      ctx.ellipse(gx, yy, 16, 16, 0, 0, Math.PI * 2);
+      ctx.fillStyle = this.pair.garnfarge;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    });
+
+    this.drawRope();
+    drawCreature(ctx, this.pair.en, this.p1.x, this.p1.y, this.p1.r, this.p1.facing, this.p1.bob);
+    drawCreature(ctx, this.pair.to, this.p2.x, this.p2.y, this.p2.r, this.p2.facing, this.p2.bob);
+
+    for (const [p, name] of [
+      [this.p1, this.pair.en.name],
+      [this.p2, this.pair.to.name],
+    ] as const) {
+      ctx.font = "600 18px 'Patrick Hand', system-ui";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      ctx.fillText(name + (p.anchored ? " ⚓" : ""), p.x, p.y - p.r - 18);
+    }
+
+    ctx.restore();
+  }
+
+  private drawRope() {
+    const ctx = this.ctx;
+    const a = this.p1;
+    const b = this.p2;
+    const mx = (a.x + b.x) / 2;
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    const sag = Math.max(0, ROPE - d) * 0.45;
+    const my = (a.y + b.y) / 2 + sag;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(0,0,0,0.4)";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.quadraticCurveTo(mx, my, b.x, b.y);
+    ctx.stroke();
+    ctx.strokeStyle = this.pair.garnfarge;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.quadraticCurveTo(mx, my, b.x, b.y);
+    ctx.stroke();
+  }
+}
+
+function mk(x: number, y: number): Player {
+  return { x, y, vx: 0, vy: 0, r: 26, onGround: false, facing: 1, anchored: false, bob: 0 };
+}
+
+function hit(p: Player, r: Rect) {
+  return p.x + p.r > r.x && p.x - p.r < r.x + r.w && p.y + p.r > r.y && p.y - p.r < r.y + r.h;
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}

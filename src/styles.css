@@ -62,40 +62,43 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.129 0.042 264.695);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.984 0.003 247.858);
-  --sidebar-foreground: oklch(0.129 0.042 264.695);
-  --sidebar-primary: oklch(0.208 0.042 265.755);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.968 0.007 247.896);
-  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
-  --sidebar-border: oklch(0.929 0.013 255.508);
-  --sidebar-ring: oklch(0.704 0.04 256.788);
+  --radius: 1.25rem;
+  --font-display: "Patrick Hand", ui-rounded, system-ui, sans-serif;
+  --font-body: "Nunito", system-ui, sans-serif;
+  --background: oklch(0.19 0.035 268);
+  --foreground: oklch(0.96 0.012 260);
+  --card: oklch(0.25 0.042 268);
+  --card-foreground: oklch(0.96 0.012 260);
+  --popover: oklch(0.25 0.042 268);
+  --popover-foreground: oklch(0.96 0.012 260);
+  --primary: oklch(0.68 0.14 195);
+  --primary-foreground: oklch(0.18 0.03 260);
+  --secondary: oklch(0.32 0.05 268);
+  --secondary-foreground: oklch(0.96 0.012 260);
+  --muted: oklch(0.3 0.04 268);
+  --muted-foreground: oklch(0.76 0.028 260);
+  --accent: oklch(0.8 0.15 82);
+  --accent-foreground: oklch(0.2 0.03 260);
+  --destructive: oklch(0.6 0.2 22);
+  --destructive-foreground: oklch(0.97 0.01 260);
+  --border: oklch(0.36 0.045 268);
+  --input: oklch(0.36 0.045 268);
+  --ring: oklch(0.68 0.14 195);
+  --chart-1: oklch(0.68 0.14 195);
+  --chart-2: oklch(0.8 0.15 82);
+  --chart-3: oklch(0.6 0.17 300);
+  --chart-4: oklch(0.7 0.16 145);
+  --chart-5: oklch(0.62 0.19 25);
+  --sidebar: oklch(0.22 0.038 268);
+  --sidebar-foreground: oklch(0.96 0.012 260);
+  --sidebar-primary: oklch(0.68 0.14 195);
+  --sidebar-primary-foreground: oklch(0.18 0.03 260);
+  --sidebar-accent: oklch(0.3 0.04 268);
+  --sidebar-accent-foreground: oklch(0.96 0.012 260);
+  --sidebar-border: oklch(0.36 0.045 268);
+  --sidebar-ring: oklch(0.68 0.14 195);
 }
+
 
 .dark {
   --background: oklch(0.129 0.042 264.695);
@@ -141,4 +144,70 @@
     background-color: var(--color-background);
     color: var(--color-foreground);
   }
+}
+
+@theme inline {
+  --font-display: var(--font-display);
+  --font-sans: var(--font-body);
+}
+
+@layer base {
+  body {
+    font-family: var(--font-body);
+  }
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: 0.01em;
+  }
+}
+
+@utility btn-garn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  padding: 0.85rem 1.6rem;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+@utility btn-lin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: color-mix(in oklab, var(--color-card) 80%, transparent);
+  color: var(--color-foreground);
+  padding: 0.6rem 1.2rem;
+  font-family: var(--font-display);
+  font-size: 1rem;
+}
+@utility pad {
+  display: grid;
+  place-items: center;
+  height: 3rem;
+  width: 3rem;
+  border-radius: 1rem;
+  border: 1px solid var(--color-border);
+  background: color-mix(in oklab, var(--color-card) 75%, transparent);
+  color: var(--color-foreground);
+  font-size: 1.1rem;
+  backdrop-filter: blur(6px);
+  touch-action: none;
+}
+
+.btn-garn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+.pad:active {
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
 }
