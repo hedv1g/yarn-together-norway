@@ -1,5 +1,5 @@
 import { drawCreature } from "./creature-art";
-import type { Pair } from "./pairs";
+import { PAIRS, type Pair } from "./pairs";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -121,6 +121,21 @@ const SPEED = 320;
 const JUMP = 640;
 const ROPE = 230;
 
+export type Mode = "local" | "host" | "guest";
+
+export type Input = { l: boolean; r: boolean; j: boolean; a: boolean };
+
+export type Snapshot = {
+  pairId: string;
+  lvl: number;
+  p: [number, number, number, number, number, number]; // x1,y1,f1,x2,y2,f2
+  ank: [boolean, boolean];
+  tak: boolean[];
+  garn: number;
+  fer: boolean;
+  msg: string | null;
+};
+
 export type GameState = {
   levelIndex: number;
   garn: number;
@@ -128,6 +143,8 @@ export type GameState = {
   ferdig: boolean;
   melding: string | null;
 };
+
+const NONE: Input = { l: false, r: false, j: false, a: false };
 
 export class Game {
   private ctx: CanvasRenderingContext2D;
@@ -142,6 +159,12 @@ export class Game {
   private taken!: boolean[];
   private cam = { x: 0, y: 0, z: 1 };
   private t = 0;
+  private mode: Mode;
+  private remote: Input = { ...NONE };
+  private lastSent = "";
+  private sendAcc = 0;
+  private onSnapshot?: (s: Snapshot) => void;
+  private onInput?: (i: Input) => void;
   public state: GameState;
   private onState: (s: GameState) => void;
 
@@ -150,11 +173,19 @@ export class Game {
     pair: Pair,
     levelIndex: number,
     onState: (s: GameState) => void,
+    opts?: {
+      mode?: Mode;
+      onSnapshot?: (s: Snapshot) => void;
+      onInput?: (i: Input) => void;
+    },
   ) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
     this.pair = pair;
     this.onState = onState;
+    this.mode = opts?.mode ?? "local";
+    this.onSnapshot = opts?.onSnapshot;
+    this.onInput = opts?.onInput;
     this.state = {
       levelIndex,
       garn: 0,
@@ -214,7 +245,7 @@ export class Game {
     )
       e.preventDefault();
     this.keys.add(e.code);
-    if (e.code === "KeyR") this.loadLevel(this.state.levelIndex);
+    if (e.code === "KeyR" && this.mode !== "guest") this.loadLevel(this.state.levelIndex);
   };
   private ku = (e: KeyboardEvent) => this.keys.delete(e.code);
 
@@ -224,27 +255,87 @@ export class Game {
     else this.keys.delete(code);
   }
 
+  /** Called by the network layer with the other device's input. */
+  setRemoteInput(i: Input) {
+    this.remote = i;
+  }
+
+  /** Called by the network layer on the guest with the host's snapshot. */
+  applySnapshot(s: Snapshot) {
+    if (s.lvl !== this.state.levelIndex) this.loadLevel(s.lvl);
+    const found = PAIRS.find((p) => p.id === s.pairId);
+    if (found) this.pair = found;
+    this.p1.x = s.p[0];
+    this.p1.y = s.p[1];
+    this.p1.facing = s.p[2];
+    this.p2.x = s.p[3];
+    this.p2.y = s.p[4];
+    this.p2.facing = s.p[5];
+    this.p1.anchored = s.ank[0];
+    this.p2.anchored = s.ank[1];
+    this.taken = s.tak;
+    if (
+      this.state.garn !== s.garn ||
+      this.state.ferdig !== s.fer ||
+      this.state.melding !== s.msg
+    ) {
+      this.state = { ...this.state, garn: s.garn, ferdig: s.fer, melding: s.msg };
+      this.push();
+    }
+  }
+
+  private localInput(set: "wasd" | "arrows" | "any"): Input {
+    const k = this.keys;
+    const w = {
+      l: k.has("KeyA"),
+      r: k.has("KeyD"),
+      j: k.has("KeyW") || k.has("Space"),
+      a: k.has("KeyS"),
+    };
+    const ar = {
+      l: k.has("ArrowLeft"),
+      r: k.has("ArrowRight"),
+      j: k.has("ArrowUp"),
+      a: k.has("ArrowDown"),
+    };
+    if (set === "wasd") return w;
+    if (set === "arrows") return ar;
+    return { l: w.l || ar.l, r: w.r || ar.r, j: w.j || ar.j, a: w.a || ar.a };
+  }
+
   private loop = (now: number) => {
     const dt = Math.min(0.032, (now - this.last) / 1000);
     this.last = now;
     this.t += dt;
-    this.update(dt);
+    if (this.mode === "guest") this.guestTick(dt);
+    else this.update(dt);
+    this.updateCam(dt);
     this.render();
     this.raf = requestAnimationFrame(this.loop);
   };
 
-  private control(p: Player, left: string, right: string, jump: string, anchor: string, dt: number) {
-    const l = this.keys.has(left);
-    const r = this.keys.has(right);
-    p.anchored = this.keys.has(anchor) && p.onGround;
+  private guestTick(dt: number) {
+    const i = this.localInput("any");
+    const key = `${+i.l}${+i.r}${+i.j}${+i.a}`;
+    this.sendAcc += dt;
+    if (key !== this.lastSent || this.sendAcc > 0.5) {
+      this.lastSent = key;
+      this.sendAcc = 0;
+      this.onInput?.(i);
+    }
+    for (const p of [this.p1, this.p2]) p.bob += dt * 5;
+  }
+
+  private control(p: Player, i: Input, dt: number) {
+    p.anchored = i.a && p.onGround;
     if (p.anchored) {
       p.vx = 0;
       return;
     }
-    const target = (r ? 1 : 0) - (l ? 1 : 0);
+    const target = (i.r ? 1 : 0) - (i.l ? 1 : 0);
     p.vx += (target * SPEED - p.vx) * Math.min(1, dt * 12);
     if (target !== 0) p.facing = target;
-    if (this.keys.has(jump) && p.onGround) {
+    if (i.j && p.onGround) {
       p.vy = -JUMP;
       p.onGround = false;
     }
@@ -252,71 +343,101 @@ export class Game {
   }
 
   private update(dt: number) {
-    if (this.state.ferdig) return;
-    this.control(this.p1, "KeyA", "KeyD", "KeyW", "KeyS", dt);
-    this.control(this.p2, "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", dt);
-
-    for (const p of [this.p1, this.p2]) {
-      if (p.anchored) {
-        p.vy = 0;
-        continue;
+    if (!this.state.ferdig) {
+      if (this.mode === "local") {
+        this.control(this.p1, this.localInput("wasd"), dt);
+        this.control(this.p2, this.localInput("arrows"), dt);
+      } else {
+        this.control(this.p1, this.localInput("any"), dt);
+        this.control(this.p2, this.remote, dt);
       }
-      p.vy += G * dt;
-      this.move(p, dt);
+
+      for (const p of [this.p1, this.p2]) {
+        if (p.anchored) {
+          p.vy = 0;
+          continue;
+        }
+        p.vy += G * dt;
+        this.move(p, dt);
+      }
+
+      this.rope(this.p1, this.p2, dt);
+      this.rope(this.p2, this.p1, dt);
+      this.pickups();
+      this.hazards();
+      const m = this.level.mal;
+      if (hit(this.p1, m) && hit(this.p2, m)) {
+        this.state.ferdig = true;
+        this.state.melding = null;
+        this.push();
+      }
     }
+    if (this.mode === "host") {
+      this.sendAcc += dt;
+      if (this.sendAcc > 1 / 25) {
+        this.sendAcc = 0;
+        this.onSnapshot?.(this.snapshot());
+      }
+    }
+  }
 
-    this.rope(this.p1, this.p2, dt);
-    this.rope(this.p2, this.p1, dt);
+  snapshot(): Snapshot {
+    return {
+      pairId: this.pair.id,
+      lvl: this.state.levelIndex,
+      p: [
+        Math.round(this.p1.x),
+        Math.round(this.p1.y),
+        this.p1.facing,
+        Math.round(this.p2.x),
+        Math.round(this.p2.y),
+        this.p2.facing,
+      ],
+      ank: [this.p1.anchored, this.p2.anchored],
+      tak: this.taken,
+      garn: this.state.garn,
+      fer: this.state.ferdig,
+      msg: this.state.melding,
+    };
+  }
 
-    // garn
+  private pickups() {
     this.level.garn.forEach(([gx, gy], i) => {
       if (this.taken[i]) return;
       for (const p of [this.p1, this.p2]) {
-        if (Math.hypot(p.x - gx, p.y - gy) < p.r + 22) {
+        if (Math.hypot(p.x - gx!, p.y - gy!) < p.r + 22) {
           this.taken[i] = true;
           this.state.garn++;
           this.push();
         }
       }
     });
+  }
 
-    // farer
+  private respawn(msg: string) {
+    const [sx, sy] = this.level.start;
+    this.p1 = mk(sx, sy);
+    this.p2 = mk(sx + 90, sy);
+    this.state.melding = msg;
+    this.push();
+  }
+
+  private hazards() {
     for (const f of this.level.farer) {
       for (const p of [this.p1, this.p2]) {
-        if (hit(p, f)) {
-          this.state.melding = "Uff! Prøv igjen.";
-          const [sx, sy] = this.level.start;
-          this.p1 = mk(sx, sy);
-          this.p2 = mk(sx + 90, sy);
-          this.push();
-          return;
-        }
+        if (hit(p, f)) return this.respawn("Uff! Prøv igjen.");
       }
     }
     for (const p of [this.p1, this.p2]) {
-      if (p.y > this.level.hoyde + 200) {
-        const [sx, sy] = this.level.start;
-        this.p1 = mk(sx, sy);
-        this.p2 = mk(sx + 90, sy);
-        this.state.melding = "Falt ned! Prøv igjen.";
-        this.push();
-        return;
-      }
+      if (p.y > this.level.hoyde + 200) return this.respawn("Falt ned! Prøv igjen.");
     }
+  }
 
-    // mål: begge må være inne
-    const m = this.level.mal;
-    if (hit(this.p1, m) && hit(this.p2, m)) {
-      this.state.ferdig = true;
-      this.state.melding = null;
-      this.push();
-    }
-
-    // kamera
+  private updateCam(dt: number) {
     const mx = (this.p1.x + this.p2.x) / 2;
     const my = (this.p1.y + this.p2.y) / 2;
     const spread = Math.max(Math.abs(this.p1.x - this.p2.x), Math.abs(this.p1.y - this.p2.y));
-    const targetZ = Math.min(1.15, Math.max(0.55, 620 / (spread + 420)));
+    const targetZ = Math.min(1.15, Math.max(0.5, 620 / (spread + 420)));
     this.cam.z += (targetZ - this.cam.z) * Math.min(1, dt * 3);
     this.cam.x += (mx - this.cam.x) * Math.min(1, dt * 6);
     this.cam.y += (my - this.cam.y) * Math.min(1, dt * 6);
@@ -364,7 +485,6 @@ export class Game {
     const share = other.anchored ? 1 : 0.5;
     p.x += nx * over * share;
     p.y += ny * over * share;
-    // fjern hastighet langs tauet -> gir pendelfølelse
     const along = p.vx * nx + p.vy * ny;
     if (along < 0) {
       p.vx -= nx * along;
@@ -391,7 +511,6 @@ export class Game {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
-    // stjerner / partikler
     ctx.fillStyle = "rgba(255,255,255,0.25)";
     for (let i = 0; i < 60; i++) {
       const sx = (i * 137.5) % W;
@@ -400,13 +519,11 @@ export class Game {
       ctx.fillRect(sx, sy + Math.sin(this.t * 0.4 + i) * 3, s, s);
     }
 
-    const z = this.cam.z;
     ctx.save();
     ctx.translate(W / 2, H / 2);
-    ctx.scale(z, z);
+    ctx.scale(this.cam.z, this.cam.z);
     ctx.translate(-this.cam.x, -this.cam.y);
 
-    // plattformer
     for (const pl of this.level.plattformer) {
       ctx.fillStyle = "rgba(255,255,255,0.10)";
       roundRect(ctx, pl.x - 6, pl.y - 6, pl.w + 12, pl.h + 12, 14);
@@ -419,7 +536,6 @@ export class Game {
       ctx.fill();
     }
 
-    // farer
     for (const f of this.level.farer) {
       ctx.fillStyle = "rgba(200,40,60,0.55)";
       ctx.fillRect(f.x, f.y, f.w, f.h);
@@ -432,7 +548,6 @@ export class Game {
       ctx.stroke();
     }
 
-    // mål
     const m = this.level.mal;
     ctx.save();
     ctx.globalAlpha = 0.55 + Math.sin(this.t * 2) * 0.15;
@@ -457,12 +572,11 @@ export class Game {
       ctx.stroke();
     }
 
-    // garn
     this.level.garn.forEach(([gx, gy], i) => {
       if (this.taken[i]) return;
-      const yy = gy + Math.sin(this.t * 2 + i) * 6;
+      const yy = gy! + Math.sin(this.t * 2 + i) * 6;
       ctx.beginPath();
-      ctx.ellipse(gx, yy, 16, 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(gx!, yy, 16, 16, 0, 0, Math.PI * 2);
       ctx.fillStyle = this.pair.garnfarge;
       ctx.fill();
       ctx.strokeStyle = "rgba(255,255,255,0.85)";
@@ -474,14 +588,25 @@ export class Game {
     drawCreature(ctx, this.pair.en, this.p1.x, this.p1.y, this.p1.r, this.p1.facing, this.p1.bob);
     drawCreature(ctx, this.pair.to, this.p2.x, this.p2.y, this.p2.r, this.p2.facing, this.p2.bob);
 
+    const mine = this.mode === "guest" ? 2 : this.mode === "host" ? 1 : 0;
+    let idx = 1;
     for (const [p, name] of [
       [this.p1, this.pair.en.name],
       [this.p2, this.pair.to.name],
     ] as const) {
       ctx.font = "600 18px 'Patrick Hand', system-ui";
       ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(255,255,255,0.9)";
-      ctx.fillText(name + (p.anchored ? " ⚓" : ""), p.x, p.y - p.r - 18);
+      ctx.fillStyle = idx === mine ? "#ffd479" : "rgba(255,255,255,0.9)";
+      const tag = idx === mine ? " (du)" : "";
+      ctx.fillText(name + tag + (p.anchored ? " ⚓" : ""), p.x, p.y - p.r - 18);
+      if (idx === mine) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r + 12, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255,212,121,0.6)";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      idx++;
     }
 
     ctx.restore();
