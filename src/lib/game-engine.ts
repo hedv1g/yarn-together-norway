@@ -163,8 +163,8 @@ export class Game {
   private remote: Input = { ...NONE };
   private lastSent = "";
   private sendAcc = 0;
-  private onSnapshot?: (s: Snapshot) => void;
-  private onInput?: (i: Input) => void;
+  private onSnapshot: ((s: Snapshot) => void) | undefined;
+  private onInput: ((i: Input) => void) | undefined;
   public state: GameState;
   private onState: (s: GameState) => void;
 
