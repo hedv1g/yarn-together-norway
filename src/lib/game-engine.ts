@@ -17,11 +17,36 @@ export type Level = {
 
 export const LEVELS: Level[] = [
   {
+    navn: "Øvelsesbane",
+    hint: "Trygg bane: løp, hopp, prøv ankeret og plukk garn. Ingen farer her.",
+    bredde: 2000,
+    hoyde: 800,
+    start: [140, 560],
+    plattformer: [
+      { x: 0, y: 680, w: 2000, h: 120 },
+      { x: 420, y: 600, w: 160, h: 40 },
+      { x: 700, y: 520, w: 160, h: 30 },
+      { x: 980, y: 440, w: 160, h: 30 },
+      { x: 1300, y: 560, w: 200, h: 40 },
+      { x: 1180, y: 300, w: 180, h: 30 },
+    ],
+    farer: [],
+    garn: [
+      [500, 560],
+      [780, 480],
+      [1060, 400],
+      [1260, 260],
+      [1400, 520],
+    ],
+    mal: { x: 1800, y: 560, w: 120, h: 120 },
+  },
+  {
     navn: "1. Snørullen",
     hint: "Hold sammen — tauet drar dere mot hverandre.",
     bredde: 2400,
     hoyde: 900,
     start: [120, 640],
+
     plattformer: [
       { x: 0, y: 760, w: 560, h: 140 },
       { x: 700, y: 700, w: 300, h: 200 },
