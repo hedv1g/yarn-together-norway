@@ -144,7 +144,7 @@ type Player = {
 const G = 1500;
 const SPEED = 320;
 const JUMP = 640;
-const ROPE = 230;
+const ROPE = 360;
 
 export type Mode = "local" | "host" | "guest";
 
