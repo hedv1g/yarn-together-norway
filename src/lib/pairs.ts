@@ -1,7 +1,10 @@
+import type { PowerId } from "./powers";
+
 export type Creature = {
   name: string;
   species: string;
   krefter: string[];
+  powers: PowerId[];
   body: string; // main colour (css var-free hex used only inside canvas rendering)
   accent: string;
   shape: "penguin" | "bear" | "bird" | "spider" | "fox" | "wolf" | "parrot" | "cub";
@@ -26,6 +29,7 @@ export const PAIRS: Pair[] = [
       name: "Pingu",
       species: "Pingvin",
       krefter: ["Is", "Snø"],
+      powers: ["is", "sno"],
       body: "#3a3f47",
       accent: "#f7a13b",
       shape: "penguin",
@@ -34,6 +38,7 @@ export const PAIRS: Pair[] = [
       name: "Måone",
       species: "Bjørn",
       krefter: ["Søvn", "Måne"],
+      powers: ["mane", "sove"],
       body: "#2b2b30",
       accent: "#2f8fd8",
       shape: "bear",
@@ -48,6 +53,7 @@ export const PAIRS: Pair[] = [
       name: "Hakk",
       species: "Hakkespett",
       krefter: ["Tre", "Blomst"],
+      powers: ["fly", "blomst", "tre"],
       body: "#4b5057",
       accent: "#e98b1c",
       shape: "bird",
@@ -56,6 +62,7 @@ export const PAIRS: Pair[] = [
       name: "Gift",
       species: "Edderkopp",
       krefter: ["Gift", "Blod"],
+      powers: ["gift", "blod"],
       body: "#4b35c9",
       accent: "#8f1f2a",
       shape: "spider",
@@ -70,6 +77,7 @@ export const PAIRS: Pair[] = [
       name: "Fozyl",
       species: "Ildrev",
       krefter: ["Ild", "Fly"],
+      powers: ["fly", "ild"],
       body: "#e8761c",
       accent: "#ff3fa4",
       shape: "fox",
@@ -78,6 +86,7 @@ export const PAIRS: Pair[] = [
       name: "Wolulv",
       species: "Gressulv",
       krefter: ["Gress", "Bakke"],
+      powers: ["gress", "bakke"],
       body: "#2fa32f",
       accent: "#e8d21c",
       shape: "wolf",
@@ -92,6 +101,7 @@ export const PAIRS: Pair[] = [
       name: "Falzima",
       species: "Papegøye",
       krefter: ["Psykokinese", "Tid"],
+      powers: ["psykonkinese", "fly", "tid"],
       body: "#eef1f7",
       accent: "#d62a86",
       shape: "parrot",
@@ -100,6 +110,7 @@ export const PAIRS: Pair[] = [
       name: "Beary",
       species: "Lynbjørn",
       krefter: ["Blått lyn", "Raskhet"],
+      powers: ["blattlyn", "rask"],
       body: "#dbe8f7",
       accent: "#1fb8d4",
       shape: "cub",
