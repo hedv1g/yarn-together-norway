@@ -895,6 +895,203 @@ export class Game {
     }
 
     ctx.restore();
+    this.drawNight(W, H);
+  }
+
+  private drawEffects() {
+    const ctx = this.ctx;
+    for (const e of this.effects) {
+      const liv = 1 - e.t / e.dur;
+      const puls = 0.7 + Math.sin(this.t * 6 + e.x) * 0.15;
+      ctx.save();
+      switch (e.kind) {
+        case "is": {
+          const r = effectRect(e)!;
+          ctx.fillStyle = "rgba(150,225,255,0.85)";
+          roundRect(ctx, r.x, r.y, r.w, r.h, 16);
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,255,0.6)";
+          roundRect(ctx, r.x + 10, r.y + 8, r.w * 0.4, 14, 7);
+          ctx.fill();
+          break;
+        }
+        case "snoball":
+          ctx.fillStyle = "rgba(255,255,255,0.95)";
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, 9, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        case "ild": {
+          for (let i = 0; i < 14; i++) {
+            const fx = e.x + (i - 7) * 12;
+            const h = 40 + Math.sin(this.t * 9 + i) * 26;
+            ctx.fillStyle = i % 2 ? "rgba(255,140,20,0.85)" : "rgba(255,220,80,0.8)";
+            ctx.beginPath();
+            ctx.moveTo(fx - 9, e.y);
+            ctx.quadraticCurveTo(fx, e.y - h, fx + 9, e.y);
+            ctx.fill();
+          }
+          break;
+        }
+        case "tre": {
+          const r = effectRect(e)!;
+          ctx.fillStyle = "#6b4326";
+          roundRect(ctx, r.x, r.y + 60, r.w, r.h - 60, 10);
+          ctx.fill();
+          ctx.fillStyle = "#2f8f3f";
+          ctx.beginPath();
+          ctx.ellipse(e.x, r.y + 40, 78, 60, 0, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+        case "blomst": {
+          const r = effectRect(e)!;
+          ctx.strokeStyle = "#2f8f3f";
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.moveTo(e.x, r.y + 90);
+          ctx.lineTo(e.x, r.y);
+          ctx.stroke();
+          for (let i = 0; i < 6; i++) {
+            ctx.fillStyle = "#ff7ab8";
+            ctx.beginPath();
+            const a = (i / 6) * Math.PI * 2;
+            ctx.ellipse(e.x + Math.cos(a) * 32, r.y + Math.sin(a) * 16, 20, 13, a, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = "#ffd36b";
+          roundRect(ctx, r.x, r.y - 2, r.w, r.h, 10);
+          ctx.fill();
+          break;
+        }
+        case "gress": {
+          const r = effectRect(e)!;
+          ctx.fillStyle = "rgba(60,180,70,0.9)";
+          roundRect(ctx, r.x, r.y, r.w, r.h, 22);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(180,255,180,0.8)";
+          ctx.lineWidth = 4;
+          for (let i = 0; i < 8; i++) {
+            const gx = r.x + 10 + i * 13;
+            ctx.beginPath();
+            ctx.moveTo(gx, r.y + r.h);
+            ctx.quadraticCurveTo(gx + 8, r.y + 20, gx + Math.sin(this.t * 3 + i) * 10, r.y - 12);
+            ctx.stroke();
+          }
+          break;
+        }
+        case "bakke": {
+          const r = effectRect(e)!;
+          ctx.fillStyle = "#6b4a2a";
+          roundRect(ctx, r.x, r.y, r.w, r.h, 18);
+          ctx.fill();
+          ctx.fillStyle = "#8a6238";
+          roundRect(ctx, r.x + 8, r.y + 8, r.w - 16, 18, 9);
+          ctx.fill();
+          break;
+        }
+        case "gift": {
+          ctx.globalAlpha = 0.55 * liv + 0.2;
+          ctx.fillStyle = "#63d16b";
+          for (let i = 0; i < 7; i++) {
+            ctx.beginPath();
+            ctx.arc(
+              e.x + (i - 3) * 26,
+              e.y + Math.sin(this.t * 3 + i) * 14,
+              26 + (i % 3) * 6,
+              0,
+              Math.PI * 2,
+            );
+            ctx.fill();
+          }
+          break;
+        }
+        case "blod":
+          ctx.fillStyle = "rgba(160,20,35,0.85)";
+          ctx.beginPath();
+          ctx.ellipse(e.x, e.y + 10, 60, 16, 0, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        case "blattlyn": {
+          ctx.globalAlpha = Math.max(0, liv);
+          ctx.strokeStyle = "#7fd8ff";
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y - 400);
+          for (let i = 1; i <= 8; i++) {
+            ctx.lineTo(e.x + (i % 2 ? 22 : -22), e.y - 400 + i * 50);
+          }
+          ctx.stroke();
+          break;
+        }
+        case "psykonkinese": {
+          ctx.globalAlpha = 0.5;
+          ctx.strokeStyle = "#d64ecf";
+          ctx.lineWidth = 5;
+          const target = e.owner === 0 ? this.p2 : this.p1;
+          for (let i = 1; i < 4; i++) {
+            ctx.beginPath();
+            ctx.arc(target.x, target.y, 20 * i + ((this.t * 40) % 20), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          break;
+        }
+        case "tid": {
+          ctx.globalAlpha = Math.max(0, liv);
+          ctx.strokeStyle = "#ffd36b";
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, 60, 0, Math.PI * 1.6);
+          ctx.stroke();
+          break;
+        }
+        case "sove": {
+          ctx.globalAlpha = Math.max(0, liv);
+          ctx.fillStyle = "rgba(255,255,255,0.9)";
+          ctx.font = "700 28px 'Patrick Hand', system-ui";
+          ctx.fillText("Z z z", e.x - 20, e.y - 50 - e.t * 20);
+          break;
+        }
+        case "fly":
+        case "rask":
+        case "mane": {
+          const owner = e.owner === 0 ? this.p1 : this.p2;
+          ctx.globalAlpha = 0.35 * liv;
+          ctx.strokeStyle = e.kind === "rask" ? "#ffd36b" : "#9fd8ff";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(owner.x, owner.y, 40 * puls, 0, Math.PI * 2);
+          ctx.stroke();
+          break;
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Natt: mørk skjerm der bare figurene lyser. */
+  private drawNight(W: number, H: number) {
+    if (this.natt <= this.t) return;
+    const ctx = this.ctx;
+    const igjen = this.natt - this.t;
+    const alpha = 0.82 * Math.min(1, igjen);
+    ctx.save();
+    ctx.fillStyle = `rgba(3,5,14,${alpha})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "destination-out";
+    for (const p of [this.p1, this.p2]) {
+      const sx = (p.x - this.cam.x) * this.cam.z + W / 2;
+      const sy = (p.y - this.cam.y) * this.cam.z + H / 2;
+      const r = 150 * this.cam.z;
+      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
+      g.addColorStop(0, "rgba(0,0,0,1)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private drawRope() {
