@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Game, LEVELS, type GameState, type Mode } from "@/lib/game-engine";
 import { Nett, lagRomkode } from "@/lib/net";
-import { PAIRS, type Pair } from "@/lib/pairs";
+import { PAIRS, type Creature, type Pair } from "@/lib/pairs";
+import { POWERS, type PowerId } from "@/lib/powers";
 
 type Skjerm = "meny" | "lobby" | "spill";
 
@@ -166,25 +167,86 @@ export default function GarnSpill() {
 
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-4 select-none">
         {enPad ? (
-          <Pad
-            navn={mode === "host" ? pair.en.name : pair.to.name}
-            keys={["KeyA", "KeyD", "KeyW", "KeyS"]}
-            touch={touch}
-          />
+          <div className="flex flex-col items-center gap-2">
+            <Krefter
+              figur={mode === "host" ? pair.en : pair.to}
+              idx={mode === "host" ? 0 : 1}
+              game={gameRef}
+            />
+            <Pad
+              navn={mode === "host" ? pair.en.name : pair.to.name}
+              keys={["KeyA", "KeyD", "KeyW", "KeyS"]}
+              touch={touch}
+            />
+          </div>
         ) : (
-          <Pad navn={pair.en.name} keys={["KeyA", "KeyD", "KeyW", "KeyS"]} touch={touch} />
+          <div className="flex flex-col items-center gap-2">
+            <Krefter figur={pair.en} idx={0} game={gameRef} />
+            <Pad navn={pair.en.name} keys={["KeyA", "KeyD", "KeyW", "KeyS"]} touch={touch} />
+          </div>
         )}
         <button className="btn-lin pointer-events-auto" onClick={tilMeny}>
           Meny
         </button>
         {!enPad && (
-          <Pad
-            navn={pair.to.name}
-            keys={["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]}
-            touch={touch}
-          />
+          <div className="flex flex-col items-center gap-2">
+            <Krefter figur={pair.to} idx={1} game={gameRef} />
+            <Pad
+              navn={pair.to.name}
+              keys={["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]}
+              touch={touch}
+            />
+          </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Kraftknapper for én figur, med ventetid-visning. */
+function Krefter({
+  figur,
+  idx,
+  game,
+}: {
+  figur: Creature;
+  idx: 0 | 1;
+  game: React.RefObject<Game | null>;
+}) {
+  const [, tikk] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => tikk((n) => n + 1), 120);
+    return () => window.clearInterval(id);
+  }, []);
+
+  return (
+    <div className="pointer-events-auto flex gap-2">
+      {figur.powers.map((id: PowerId) => {
+        const info = POWERS[id];
+        const igjen = game.current?.cooldownLeft(idx, id) ?? 0;
+        return (
+          <button
+            key={id}
+            title={info.beskrivelse}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              game.current?.usePower(idx, id);
+            }}
+            className="relative flex h-14 w-14 flex-col items-center justify-center overflow-hidden rounded-2xl border border-border bg-card/85 backdrop-blur active:scale-95"
+          >
+            <span className="text-xl leading-none">{info.ikon}</span>
+            <span className="mt-0.5 max-w-[52px] truncate text-[9px] text-muted-foreground">
+              {info.navn}
+            </span>
+            {igjen > 0 && (
+              <span
+                className="absolute inset-x-0 bottom-0 bg-foreground/25"
+                style={{ height: `${igjen * 100}%` }}
+              />
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -321,7 +383,7 @@ function Meny({
                   {[p.en, p.to].map((c) => (
                     <p key={c.name}>
                       <span className="text-foreground">{c.name}</span> · {c.species} ·{" "}
-                      {c.krefter.join(", ")}
+                      {c.powers.map((id) => `${POWERS[id].ikon} ${POWERS[id].navn}`).join(", ")}
                     </p>
                   ))}
                 </div>
@@ -369,6 +431,7 @@ function Meny({
             <p>To iPader: hver spiller bruker knappene nederst.</p>
             <p>Ankre (⚓) = stå fast så partneren kan svinge i garnet.</p>
             <p>Begge må stå i målet for å fullføre nivået.</p>
+            <p>Kraftknapper: trykk ikonene nederst (eller 1–3 og 8–0 på tastatur).</p>
           </div>
         </div>
 

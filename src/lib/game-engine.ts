@@ -1,5 +1,6 @@
 import { drawCreature } from "./creature-art";
 import { PAIRS, type Pair } from "./pairs";
+import { POWERS, type PowerId } from "./powers";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -142,7 +143,46 @@ type Player = {
   facing: number;
   anchored: boolean;
   bob: number;
+  fly: number;
+  fast: number;
+  sleep: number;
+  hypno: number;
+  hypnoBy: 0 | 1;
+  glow: number;
+  jumpCd: number;
+  hist: { t: number; x: number; y: number }[];
 };
+
+/** Kraft-effekt i verden (isberg, snøball, brann, lyn …). */
+export type Effect = {
+  kind: string;
+  x: number;
+  y: number;
+  t: number;
+  dur: number;
+  owner: 0 | 1;
+  vx?: number;
+  vy?: number;
+  spawn?: number;
+};
+
+/** Faste effekter man kan stå på / bli stoppet av. */
+function effectRect(e: Effect): Rect | null {
+  switch (e.kind) {
+    case "is":
+      return { x: e.x - 52, y: e.y - 58, w: 104, h: 84 };
+    case "tre":
+      return { x: e.x - 28, y: e.y - 176, w: 56, h: 202 };
+    case "bakke":
+      return { x: e.x - 62, y: e.y - 118, w: 124, h: 144 };
+    case "gress":
+      return { x: e.x - 56, y: e.y - 66, w: 112, h: 92 };
+    case "blomst":
+      return { x: e.x - 46, y: e.y - 54, w: 92, h: 24 };
+    default:
+      return null;
+  }
+}
 
 const G = 1500;
 const SPEED = 320;
@@ -151,7 +191,7 @@ const ROPE = 360;
 
 export type Mode = "local" | "host" | "guest";
 
-export type Input = { l: boolean; r: boolean; j: boolean; a: boolean };
+export type Input = { l: boolean; r: boolean; j: boolean; a: boolean; pw?: PowerId | null };
 
 export type Snapshot = {
   pairId: string;
@@ -162,6 +202,9 @@ export type Snapshot = {
   garn: number;
   fer: boolean;
   msg: string | null;
+  fx: [string, number, number, number, number, number][];
+  natt: number;
+  mod: [number, number, number, number];
 };
 
 export type GameState = {
@@ -172,7 +215,7 @@ export type GameState = {
   melding: string | null;
 };
 
-const NONE: Input = { l: false, r: false, j: false, a: false };
+const NONE: Input = { l: false, r: false, j: false, a: false, pw: null };
 
 export class Game {
   private ctx: CanvasRenderingContext2D;
@@ -195,6 +238,9 @@ export class Game {
   private onInput: ((i: Input) => void) | undefined;
   public state: GameState;
   private onState: (s: GameState) => void;
+  private effects: Effect[] = [];
+  private cds: [Record<string, number>, Record<string, number>] = [{}, {}];
+  private natt = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -230,6 +276,8 @@ export class Game {
     this.p1 = mk(sx, sy);
     this.p2 = mk(sx + 90, sy);
     this.taken = this.level.garn.map(() => false);
+    this.effects = [];
+    this.natt = 0;
     this.state = {
       levelIndex: i,
       garn: 0,
@@ -274,6 +322,18 @@ export class Game {
       e.preventDefault();
     this.keys.add(e.code);
     if (e.code === "KeyR" && this.mode !== "guest") this.loadLevel(this.state.levelIndex);
+    const p1keys = ["Digit1", "Digit2", "Digit3"];
+    const p2keys = ["Digit8", "Digit9", "Digit0"];
+    const i1 = p1keys.indexOf(e.code);
+    const i2 = p2keys.indexOf(e.code);
+    if (i1 >= 0) {
+      const id = this.pair.en.powers[i1];
+      if (id && (this.mode === "local" || this.mode === "host")) this.usePower(0, id);
+    }
+    if (i2 >= 0) {
+      const id = this.pair.to.powers[i2];
+      if (id) this.usePower(1, id);
+    }
   };
   private ku = (e: KeyboardEvent) => this.keys.delete(e.code);
 
@@ -285,7 +345,149 @@ export class Game {
 
   /** Called by the network layer with the other device's input. */
   setRemoteInput(i: Input) {
-    this.remote = i;
+    if (i.pw) this.castPower(1, i.pw);
+    this.remote = { ...i, pw: null };
+  }
+
+  /** Kraftknapp trykket. Gjesten sender krafta til verten. */
+  usePower(idx: 0 | 1, id: PowerId) {
+    if (this.mode === "guest") {
+      this.onInput?.({ ...this.localInput("any"), pw: id });
+      return;
+    }
+    this.castPower(idx, id);
+  }
+
+  /** Gjenstående ventetid (0–1) for en kraft, til knappene. */
+  cooldownLeft(idx: 0 | 1, id: PowerId) {
+    const until = this.cds[idx][id] ?? 0;
+    const cd = POWERS[id].cooldown;
+    return Math.max(0, Math.min(1, (until - this.t) / cd));
+  }
+
+  private castPower(idx: 0 | 1, id: PowerId) {
+    if (this.state.ferdig) return;
+    const p = idx === 0 ? this.p1 : this.p2;
+    const other = idx === 0 ? this.p2 : this.p1;
+    const cd = this.cds[idx];
+    if ((cd[id] ?? 0) > this.t) return;
+    const info = POWERS[id];
+    cd[id] = this.t + info.cooldown;
+    const front = p.x + p.facing * 120;
+    const push = (kind: string, x: number, y: number, extra?: Partial<Effect>) =>
+      this.effects.push({ kind, x, y, t: 0, dur: info.varighet, owner: idx, ...extra });
+    const foran = other.x - p.x;
+    const iVeien =
+      Math.sign(foran || p.facing) === p.facing &&
+      Math.abs(foran) < 260 &&
+      Math.abs(other.y - p.y) < 160;
+
+    switch (id) {
+      case "is":
+        push("is", front, p.y + 24);
+        break;
+      case "sno":
+        push("sno", p.x, p.y, { spawn: 0 });
+        break;
+      case "ild":
+        push("ild", front, p.y + 26);
+        break;
+      case "fly":
+        p.fly = this.t + info.varighet;
+        push("fly", p.x, p.y);
+        break;
+      case "blomst":
+        push("blomst", front, p.y - 30);
+        break;
+      case "tre":
+        push("tre", front, p.y + 26);
+        break;
+      case "gift":
+        push("gift", front, p.y);
+        if (iVeien) other.sleep = Math.max(other.sleep, this.t + 2.5);
+        break;
+      case "blod":
+        push("blod", p.x - p.facing * 100, p.y + 26);
+        break;
+      case "psykonkinese":
+        other.hypno = this.t + info.varighet;
+        other.hypnoBy = idx;
+        push("psykonkinese", other.x, other.y);
+        break;
+      case "tid":
+        this.rewind(3);
+        push("tid", p.x, p.y);
+        break;
+      case "blattlyn":
+        p.glow = this.t + info.varighet;
+        push("blattlyn", front, p.y);
+        if (iVeien) other.sleep = Math.max(other.sleep, this.t + 1.2);
+        break;
+      case "rask":
+        p.fast = this.t + info.varighet;
+        push("rask", p.x, p.y);
+        break;
+      case "gress":
+        push("gress", front, p.y + 26);
+        break;
+      case "bakke":
+        push("bakke", front, p.y + 26);
+        break;
+      case "mane":
+        this.natt = this.t + info.varighet;
+        push("mane", p.x, p.y);
+        break;
+      case "sove":
+        p.vx = p.facing * 300;
+        p.vy = -320;
+        push("sove", front, p.y);
+        if (iVeien) other.sleep = Math.max(other.sleep, this.t + info.varighet);
+        break;
+    }
+  }
+
+  /** Spoler tiden tilbake for begge figurene. */
+  private rewind(sek: number) {
+    for (const p of [this.p1, this.p2]) {
+      const mål = this.t - sek;
+      const h = p.hist.find((e) => e.t >= mål) ?? p.hist[0];
+      if (h) {
+        p.x = h.x;
+        p.y = h.y;
+      }
+      p.vx = 0;
+      p.vy = 0;
+      p.sleep = 0;
+    }
+  }
+
+  private tickEffects(dt: number) {
+    for (const e of this.effects) {
+      e.t += dt;
+      if (e.kind === "snoball") {
+        e.vy = (e.vy ?? 0) + G * 0.35 * dt;
+        e.x += (e.vx ?? 0) * dt;
+        e.y += (e.vy ?? 0) * dt;
+      }
+      if (e.kind === "sno") {
+        const owner = e.owner === 0 ? this.p1 : this.p2;
+        e.spawn = (e.spawn ?? 0) + dt;
+        if (e.spawn > 0.11) {
+          e.spawn = 0;
+          this.effects.push({
+            kind: "snoball",
+            x: owner.x + owner.facing * 30,
+            y: owner.y - 6 + (Math.random() - 0.5) * 16,
+            t: 0,
+            dur: 2.2,
+            owner: e.owner,
+            vx: owner.facing * (520 + Math.random() * 120),
+            vy: -80 - Math.random() * 60,
+          });
+        }
+      }
+    }
+    this.effects = this.effects.filter((e) => e.t < e.dur);
   }
 
   /** Called by the network layer on the guest with the host's snapshot. */
@@ -302,6 +504,21 @@ export class Game {
     this.p1.anchored = s.ank[0];
     this.p2.anchored = s.ank[1];
     this.taken = s.tak;
+    this.effects = (s.fx ?? []).map((f) => ({
+      kind: f[0],
+      x: f[1],
+      y: f[2],
+      t: f[3],
+      dur: f[4],
+      owner: f[5] as 0 | 1,
+    }));
+    this.natt = this.t + (s.natt ?? 0);
+    if (s.mod) {
+      this.p1.fly = this.t + s.mod[0];
+      this.p1.sleep = this.t + s.mod[1];
+      this.p2.fly = this.t + s.mod[2];
+      this.p2.sleep = this.t + s.mod[3];
+    }
     if (
       this.state.garn !== s.garn ||
       this.state.ferdig !== s.fer ||
@@ -355,29 +572,42 @@ export class Game {
   }
 
   private control(p: Player, i: Input, dt: number) {
+    if (p.sleep > this.t) {
+      p.vx *= 0.86;
+      p.anchored = false;
+      p.bob += dt * 2;
+      return;
+    }
     p.anchored = i.a && p.onGround;
     if (p.anchored) {
       p.vx = 0;
       return;
     }
     const target = (i.r ? 1 : 0) - (i.l ? 1 : 0);
-    p.vx += (target * SPEED - p.vx) * Math.min(1, dt * 12);
+    const speed = p.fast > this.t ? SPEED * 2 : SPEED;
+    p.vx += (target * speed - p.vx) * Math.min(1, dt * 12);
     if (target !== 0) p.facing = target;
-    if (i.j && p.onGround) {
-      p.vy = -JUMP;
+    const kanFly = p.fly > this.t && p.jumpCd < this.t;
+    if (i.j && (p.onGround || kanFly)) {
+      p.vy = p.onGround ? -JUMP : -JUMP * 0.72;
       p.onGround = false;
+      p.jumpCd = this.t + 0.26;
     }
     p.bob += dt * (4 + Math.abs(p.vx) * 0.02);
   }
 
   private update(dt: number) {
     if (!this.state.ferdig) {
-      if (this.mode === "local") {
-        this.control(this.p1, this.localInput("wasd"), dt);
-        this.control(this.p2, this.localInput("arrows"), dt);
-      } else {
-        this.control(this.p1, this.localInput("any"), dt);
-        this.control(this.p2, this.remote, dt);
+      const i1 = this.mode === "local" ? this.localInput("wasd") : this.localInput("any");
+      const i2 = this.mode === "local" ? this.localInput("arrows") : this.remote;
+      const in1 = this.p1.hypno > this.t && this.p1.hypnoBy === 1 ? i2 : i1;
+      const in2 = this.p2.hypno > this.t && this.p2.hypnoBy === 0 ? i1 : i2;
+      this.control(this.p1, in1, dt);
+      this.control(this.p2, in2, dt);
+      this.tickEffects(dt);
+      for (const p of [this.p1, this.p2]) {
+        p.hist.push({ t: this.t, x: p.x, y: p.y });
+        if (p.hist.length > 260) p.hist.shift();
       }
 
       for (const p of [this.p1, this.p2]) {
@@ -385,7 +615,8 @@ export class Game {
           p.vy = 0;
           continue;
         }
-        p.vy += G * dt;
+        p.vy += (p.fly > this.t ? G * 0.3 : G) * dt;
+        if (p.fly > this.t) p.vy = Math.min(p.vy, 240);
         this.move(p, dt);
       }
 
@@ -426,6 +657,21 @@ export class Game {
       garn: this.state.garn,
       fer: this.state.ferdig,
       msg: this.state.melding,
+      fx: this.effects.map((e) => [
+        e.kind,
+        Math.round(e.x),
+        Math.round(e.y),
+        +e.t.toFixed(2),
+        e.dur,
+        e.owner,
+      ]),
+      natt: Math.max(0, this.natt - this.t),
+      mod: [
+        Math.max(0, this.p1.fly - this.t) + Math.max(0, this.p1.glow - this.t) * 0,
+        Math.max(0, this.p1.sleep - this.t),
+        Math.max(0, this.p2.fly - this.t),
+        Math.max(0, this.p2.sleep - this.t),
+      ],
     };
   }
 
@@ -471,9 +717,19 @@ export class Game {
     this.cam.y += (my - this.cam.y) * Math.min(1, dt * 6);
   }
 
+  private solids(): Rect[] {
+    const extra: Rect[] = [];
+    for (const e of this.effects) {
+      const r = effectRect(e);
+      if (r) extra.push(r);
+    }
+    return extra.length ? [...this.level.plattformer, ...extra] : this.level.plattformer;
+  }
+
   private move(p: Player, dt: number) {
+    const solids = this.solids();
     p.x += p.vx * dt;
-    for (const pl of this.level.plattformer) {
+    for (const pl of solids) {
       if (!hit(p, pl)) continue;
       if (p.vx > 0) p.x = pl.x - p.r;
       else if (p.vx < 0) p.x = pl.x + pl.w + p.r;
@@ -481,7 +737,7 @@ export class Game {
     }
     p.y += p.vy * dt;
     p.onGround = false;
-    for (const pl of this.level.plattformer) {
+    for (const pl of solids) {
       if (!hit(p, pl)) continue;
       if (p.vy > 0) {
         p.y = pl.y - p.r;
@@ -612,6 +868,7 @@ export class Game {
       ctx.stroke();
     });
 
+    this.drawEffects();
     this.drawRope();
     drawCreature(ctx, this.pair.en, this.p1.x, this.p1.y, this.p1.r, this.p1.facing, this.p1.bob);
     drawCreature(ctx, this.pair.to, this.p2.x, this.p2.y, this.p2.r, this.p2.facing, this.p2.bob);
@@ -637,6 +894,203 @@ export class Game {
       idx++;
     }
 
+    ctx.restore();
+    this.drawNight(W, H);
+  }
+
+  private drawEffects() {
+    const ctx = this.ctx;
+    for (const e of this.effects) {
+      const liv = 1 - e.t / e.dur;
+      const puls = 0.7 + Math.sin(this.t * 6 + e.x) * 0.15;
+      ctx.save();
+      switch (e.kind) {
+        case "is": {
+          const r = effectRect(e)!;
+          ctx.fillStyle = "rgba(150,225,255,0.85)";
+          roundRect(ctx, r.x, r.y, r.w, r.h, 16);
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,255,0.6)";
+          roundRect(ctx, r.x + 10, r.y + 8, r.w * 0.4, 14, 7);
+          ctx.fill();
+          break;
+        }
+        case "snoball":
+          ctx.fillStyle = "rgba(255,255,255,0.95)";
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, 9, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        case "ild": {
+          for (let i = 0; i < 14; i++) {
+            const fx = e.x + (i - 7) * 12;
+            const h = 40 + Math.sin(this.t * 9 + i) * 26;
+            ctx.fillStyle = i % 2 ? "rgba(255,140,20,0.85)" : "rgba(255,220,80,0.8)";
+            ctx.beginPath();
+            ctx.moveTo(fx - 9, e.y);
+            ctx.quadraticCurveTo(fx, e.y - h, fx + 9, e.y);
+            ctx.fill();
+          }
+          break;
+        }
+        case "tre": {
+          const r = effectRect(e)!;
+          ctx.fillStyle = "#6b4326";
+          roundRect(ctx, r.x, r.y + 60, r.w, r.h - 60, 10);
+          ctx.fill();
+          ctx.fillStyle = "#2f8f3f";
+          ctx.beginPath();
+          ctx.ellipse(e.x, r.y + 40, 78, 60, 0, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        }
+        case "blomst": {
+          const r = effectRect(e)!;
+          ctx.strokeStyle = "#2f8f3f";
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.moveTo(e.x, r.y + 90);
+          ctx.lineTo(e.x, r.y);
+          ctx.stroke();
+          for (let i = 0; i < 6; i++) {
+            ctx.fillStyle = "#ff7ab8";
+            ctx.beginPath();
+            const a = (i / 6) * Math.PI * 2;
+            ctx.ellipse(e.x + Math.cos(a) * 32, r.y + Math.sin(a) * 16, 20, 13, a, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = "#ffd36b";
+          roundRect(ctx, r.x, r.y - 2, r.w, r.h, 10);
+          ctx.fill();
+          break;
+        }
+        case "gress": {
+          const r = effectRect(e)!;
+          ctx.fillStyle = "rgba(60,180,70,0.9)";
+          roundRect(ctx, r.x, r.y, r.w, r.h, 22);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(180,255,180,0.8)";
+          ctx.lineWidth = 4;
+          for (let i = 0; i < 8; i++) {
+            const gx = r.x + 10 + i * 13;
+            ctx.beginPath();
+            ctx.moveTo(gx, r.y + r.h);
+            ctx.quadraticCurveTo(gx + 8, r.y + 20, gx + Math.sin(this.t * 3 + i) * 10, r.y - 12);
+            ctx.stroke();
+          }
+          break;
+        }
+        case "bakke": {
+          const r = effectRect(e)!;
+          ctx.fillStyle = "#6b4a2a";
+          roundRect(ctx, r.x, r.y, r.w, r.h, 18);
+          ctx.fill();
+          ctx.fillStyle = "#8a6238";
+          roundRect(ctx, r.x + 8, r.y + 8, r.w - 16, 18, 9);
+          ctx.fill();
+          break;
+        }
+        case "gift": {
+          ctx.globalAlpha = 0.55 * liv + 0.2;
+          ctx.fillStyle = "#63d16b";
+          for (let i = 0; i < 7; i++) {
+            ctx.beginPath();
+            ctx.arc(
+              e.x + (i - 3) * 26,
+              e.y + Math.sin(this.t * 3 + i) * 14,
+              26 + (i % 3) * 6,
+              0,
+              Math.PI * 2,
+            );
+            ctx.fill();
+          }
+          break;
+        }
+        case "blod":
+          ctx.fillStyle = "rgba(160,20,35,0.85)";
+          ctx.beginPath();
+          ctx.ellipse(e.x, e.y + 10, 60, 16, 0, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        case "blattlyn": {
+          ctx.globalAlpha = Math.max(0, liv);
+          ctx.strokeStyle = "#7fd8ff";
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y - 400);
+          for (let i = 1; i <= 8; i++) {
+            ctx.lineTo(e.x + (i % 2 ? 22 : -22), e.y - 400 + i * 50);
+          }
+          ctx.stroke();
+          break;
+        }
+        case "psykonkinese": {
+          ctx.globalAlpha = 0.5;
+          ctx.strokeStyle = "#d64ecf";
+          ctx.lineWidth = 5;
+          const target = e.owner === 0 ? this.p2 : this.p1;
+          for (let i = 1; i < 4; i++) {
+            ctx.beginPath();
+            ctx.arc(target.x, target.y, 20 * i + ((this.t * 40) % 20), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          break;
+        }
+        case "tid": {
+          ctx.globalAlpha = Math.max(0, liv);
+          ctx.strokeStyle = "#ffd36b";
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, 60, 0, Math.PI * 1.6);
+          ctx.stroke();
+          break;
+        }
+        case "sove": {
+          ctx.globalAlpha = Math.max(0, liv);
+          ctx.fillStyle = "rgba(255,255,255,0.9)";
+          ctx.font = "700 28px 'Patrick Hand', system-ui";
+          ctx.fillText("Z z z", e.x - 20, e.y - 50 - e.t * 20);
+          break;
+        }
+        case "fly":
+        case "rask":
+        case "mane": {
+          const owner = e.owner === 0 ? this.p1 : this.p2;
+          ctx.globalAlpha = 0.35 * liv;
+          ctx.strokeStyle = e.kind === "rask" ? "#ffd36b" : "#9fd8ff";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(owner.x, owner.y, 40 * puls, 0, Math.PI * 2);
+          ctx.stroke();
+          break;
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Natt: mørk skjerm der bare figurene lyser. */
+  private drawNight(W: number, H: number) {
+    if (this.natt <= this.t) return;
+    const ctx = this.ctx;
+    const igjen = this.natt - this.t;
+    const alpha = 0.82 * Math.min(1, igjen);
+    ctx.save();
+    ctx.fillStyle = `rgba(3,5,14,${alpha})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "destination-out";
+    for (const p of [this.p1, this.p2]) {
+      const sx = (p.x - this.cam.x) * this.cam.z + W / 2;
+      const sy = (p.y - this.cam.y) * this.cam.z + H / 2;
+      const r = 150 * this.cam.z;
+      const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
+      g.addColorStop(0, "rgba(0,0,0,1)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -665,7 +1119,25 @@ export class Game {
 }
 
 function mk(x: number, y: number): Player {
-  return { x, y, vx: 0, vy: 0, r: 26, onGround: false, facing: 1, anchored: false, bob: 0 };
+  return {
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    r: 26,
+    onGround: false,
+    facing: 1,
+    anchored: false,
+    bob: 0,
+    fly: 0,
+    fast: 0,
+    sleep: 0,
+    hypno: 0,
+    hypnoBy: 0,
+    glow: 0,
+    jumpCd: 0,
+    hist: [],
+  };
 }
 
 function hit(p: Player, r: Rect) {
