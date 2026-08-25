@@ -279,6 +279,8 @@ export class Game {
   private effects: Effect[] = [];
   private cds: [Record<string, number>, Record<string, number>] = [{}, {}];
   private natt = 0;
+  private fiender: Fiende[] = [];
+
 
   constructor(
     canvas: HTMLCanvasElement,
