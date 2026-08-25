@@ -675,7 +675,9 @@ export class Game {
       this.rope(this.p1, this.p2, dt);
       this.rope(this.p2, this.p1, dt);
       this.pickups();
+      this.tickFiender(dt);
       this.hazards();
+
       const m = this.level.mal;
       if (hit(this.p1, m) && hit(this.p2, m)) {
         this.state.ferdig = true;
