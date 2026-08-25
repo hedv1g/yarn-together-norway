@@ -204,6 +204,22 @@ function effectRect(e: Effect): Rect | null {
   }
 }
 
+/** Fiende: en brun vinget skygge som går mot dere. Den kan ikke hoppe. */
+type Fiende = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  facing: number;
+  levende: boolean;
+  bob: number;
+  dor: number;
+};
+
+const FIENDE_SYN = 620;
+const FIENDE_FART = 130;
+
 const G = 1500;
 const SPEED = 320;
 const JUMP = 640;
@@ -225,7 +241,9 @@ export type Snapshot = {
   fx: [string, number, number, number, number, number][];
   natt: number;
   mod: [number, number, number, number];
+  fi: [number, number, number, number][];
 };
+
 
 export type GameState = {
   levelIndex: number;
