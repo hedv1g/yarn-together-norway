@@ -69,6 +69,11 @@ export const LEVELS: Level[] = [
       [2100, 570],
     ],
     mal: { x: 2240, y: 520, w: 120, h: 120 },
+    fiender: [
+      [880, 660],
+      [1700, 680],
+    ],
+
   },
   {
     navn: "2. Nattgryn",
