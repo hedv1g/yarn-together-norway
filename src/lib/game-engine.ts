@@ -1084,7 +1084,82 @@ export class Game {
     this.drawNight(W, H);
   }
 
+  /** Den brune vingeskyggen fra tegningen. */
+  private drawFiender() {
+    const ctx = this.ctx;
+    for (const f of this.fiender) {
+      const dø = !f.levende;
+      const liv = dø ? Math.max(0, 1 - f.dor / 0.7) : 1;
+      const flakse = Math.sin(f.bob) * 0.18;
+      ctx.save();
+      ctx.globalAlpha = liv;
+      ctx.translate(f.x, f.y + (dø ? f.dor * 60 : 0));
+      ctx.scale(f.facing < 0 ? -1 : 1, dø ? -1 : 1);
+      ctx.rotate(dø ? f.dor * 1.6 : 0);
+
+      // bein
+      ctx.strokeStyle = "#3a2a20";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-12, 6);
+      ctx.lineTo(-12, 34);
+      ctx.moveTo(12, 6);
+      ctx.lineTo(12, 34);
+      ctx.stroke();
+
+      // vinger (brede, spisse — som på tegningen)
+      ctx.fillStyle = "#7b3a26";
+      ctx.beginPath();
+      ctx.moveTo(0, -16);
+      ctx.lineTo(-62, -6 + flakse * 40);
+      ctx.quadraticCurveTo(-34, 14, -6, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, -16);
+      ctx.lineTo(62, -6 + flakse * 40);
+      ctx.quadraticCurveTo(34, 14, 6, 8);
+      ctx.closePath();
+      ctx.fill();
+
+      // kropp
+      ctx.fillStyle = "#5e2c1c";
+      ctx.beginPath();
+      ctx.ellipse(0, -6, 17, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // blå topp
+      ctx.fillStyle = "#8fc9e8";
+      ctx.beginPath();
+      ctx.moveTo(0, -34);
+      ctx.quadraticCurveTo(9, -22, 0, -18);
+      ctx.quadraticCurveTo(-9, -22, 0, -34);
+      ctx.fill();
+
+      // gule øyne
+      for (const ox of [-9, 9]) {
+        ctx.fillStyle = "#f5d02a";
+        ctx.beginPath();
+        ctx.ellipse(ox, -18, 5, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#e2611a";
+        ctx.beginPath();
+        ctx.ellipse(ox, -18, 2.4, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // munn
+      ctx.strokeStyle = "#2a1a12";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, -6, 12, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   private drawEffects() {
+
     const ctx = this.ctx;
     for (const e of this.effects) {
       const liv = 1 - e.t / e.dur;
