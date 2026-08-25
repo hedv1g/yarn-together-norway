@@ -14,7 +14,10 @@ export type Level = {
   farer: Rect[];
   garn: [number, number][];
   mal: Rect;
+  /** Fiender som går mot dere når de ser dere. */
+  fiender?: [number, number][];
 };
+
 
 export const LEVELS: Level[] = [
   {
@@ -66,6 +69,11 @@ export const LEVELS: Level[] = [
       [2100, 570],
     ],
     mal: { x: 2240, y: 520, w: 120, h: 120 },
+    fiender: [
+      [880, 660],
+      [1700, 680],
+    ],
+
   },
   {
     navn: "2. Nattgryn",
@@ -97,6 +105,12 @@ export const LEVELS: Level[] = [
     ],
 
     mal: { x: 2440, y: 640, w: 120, h: 120 },
+    fiender: [
+      [660, 760],
+      [1600, 660],
+      [2300, 720],
+    ],
+
   },
   {
     navn: "3. Gifttoppen",
@@ -130,6 +144,12 @@ export const LEVELS: Level[] = [
     ],
 
     mal: { x: 2600, y: 740, w: 130, h: 120 },
+    fiender: [
+      [300, 880],
+      [1560, 740],
+      [2600, 820],
+    ],
+
   },
 ];
 
@@ -184,6 +204,22 @@ function effectRect(e: Effect): Rect | null {
   }
 }
 
+/** Fiende: en brun vinget skygge som går mot dere. Den kan ikke hoppe. */
+type Fiende = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  facing: number;
+  levende: boolean;
+  bob: number;
+  dor: number;
+};
+
+const FIENDE_SYN = 620;
+const FIENDE_FART = 130;
+
 const G = 1500;
 const SPEED = 320;
 const JUMP = 640;
@@ -205,7 +241,9 @@ export type Snapshot = {
   fx: [string, number, number, number, number, number][];
   natt: number;
   mod: [number, number, number, number];
+  fi: [number, number, number, number][];
 };
+
 
 export type GameState = {
   levelIndex: number;
@@ -241,6 +279,8 @@ export class Game {
   private effects: Effect[] = [];
   private cds: [Record<string, number>, Record<string, number>] = [{}, {}];
   private natt = 0;
+  private fiender: Fiende[] = [];
+
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -277,7 +317,19 @@ export class Game {
     this.p2 = mk(sx + 90, sy);
     this.taken = this.level.garn.map(() => false);
     this.effects = [];
+    this.fiender = (this.level.fiender ?? []).map(([fx, fy]) => ({
+      x: fx,
+      y: fy,
+      vx: 0,
+      vy: 0,
+      r: 30,
+      facing: -1,
+      levende: true,
+      bob: Math.random() * 6,
+      dor: 0,
+    }));
     this.natt = 0;
+
     this.state = {
       levelIndex: i,
       garn: 0,
@@ -513,6 +565,20 @@ export class Game {
       owner: f[5] as 0 | 1,
     }));
     this.natt = this.t + (s.natt ?? 0);
+    if (s.fi) {
+      this.fiender = s.fi.map((f, i) => ({
+        x: f[0],
+        y: f[1],
+        vx: 0,
+        vy: 0,
+        r: 30,
+        facing: f[2] || -1,
+        levende: f[3] === 1,
+        bob: this.fiender[i]?.bob ?? 0,
+        dor: 0,
+      }));
+    }
+
     if (s.mod) {
       this.p1.fly = this.t + s.mod[0];
       this.p1.sleep = this.t + s.mod[1];
@@ -623,7 +689,9 @@ export class Game {
       this.rope(this.p1, this.p2, dt);
       this.rope(this.p2, this.p1, dt);
       this.pickups();
+      this.tickFiender(dt);
       this.hazards();
+
       const m = this.level.mal;
       if (hit(this.p1, m) && hit(this.p2, m)) {
         this.state.ferdig = true;
@@ -672,6 +740,12 @@ export class Game {
         Math.max(0, this.p2.fly - this.t),
         Math.max(0, this.p2.sleep - this.t),
       ],
+      fi: this.fiender.map((f) => [
+        Math.round(f.x),
+        Math.round(f.y),
+        f.facing,
+        f.levende ? 1 : 0,
+      ]),
     };
   }
 
@@ -688,13 +762,123 @@ export class Game {
     });
   }
 
+  /** Fiendene: går mot dere når de ser dere, kan ikke hoppe, og dør av visse krefter. */
+  private tickFiender(dt: number) {
+    if (!this.fiender.length) return;
+    const solids = this.solids();
+    const maoneIdx = this.pair.en.name === "Måone" ? 0 : this.pair.to.name === "Måone" ? 1 : -1;
+
+    for (const f of this.fiender) {
+      if (!f.levende) {
+        f.dor += dt;
+        continue;
+      }
+      f.bob += dt * 6;
+
+      // Ser den en spiller? Da går den mot den.
+      let mål: Player | null = null;
+      let best = FIENDE_SYN;
+      for (const p of [this.p1, this.p2]) {
+        const d = Math.abs(p.x - f.x);
+        if (d < best && Math.abs(p.y - f.y) < 220) {
+          best = d;
+          mål = p;
+        }
+      }
+      if (mål) {
+        f.facing = Math.sign(mål.x - f.x) || f.facing;
+        f.vx = f.facing * FIENDE_FART;
+      } else {
+        f.vx *= 0.88;
+      }
+
+      // Vannrett: stopper mot vegger og ved kanten (den kan ikke hoppe).
+      if (Math.abs(f.vx) > 1) {
+        const nx = f.x + f.vx * dt;
+        const framme = nx + Math.sign(f.vx) * f.r;
+        const blokk = solids.some((r) => boks(nx, f.y, f.r, r));
+        const bakke = solids.some(
+          (r) => framme > r.x && framme < r.x + r.w && f.y + f.r + 10 > r.y && f.y < r.y + r.h,
+        );
+        if (blokk || !bakke) f.vx = 0;
+        else f.x = nx;
+      }
+
+      // Loddrett: tyngdekraft, men aldri hopp.
+      f.vy += G * dt;
+      f.y += f.vy * dt;
+      for (const r of solids) {
+        if (!boks(f.x, f.y, f.r, r)) continue;
+        if (f.vy > 0) f.y = r.y - f.r;
+        else f.y = r.y + r.h + f.r;
+        f.vy = 0;
+      }
+      if (f.y > this.level.hoyde + 300) f.levende = false;
+
+      // Dør av: blått lyn, ild, snøball, gift — eller Måone som hopper på den.
+      for (const e of this.effects) {
+        if (e.kind === "blattlyn" && Math.abs(e.x - f.x) < 70 && Math.abs(e.y - f.y) < 420) {
+          this.drepFiende(f);
+        } else if (
+          e.kind === "ild" &&
+          Math.abs(e.x - f.x) < 100 &&
+          f.y > e.y - 90 &&
+          f.y < e.y + 40
+        ) {
+          this.drepFiende(f);
+        } else if (e.kind === "snoball" && Math.hypot(e.x - f.x, e.y - f.y) < f.r + 12) {
+          this.drepFiende(f);
+        } else if (e.kind === "gift" && Math.abs(e.x - f.x) < 110 && Math.abs(e.y - f.y) < 80) {
+          this.drepFiende(f);
+        }
+      }
+      if (!f.levende) continue;
+
+      // Kontakt med spillerne.
+      const spillere: [Player, number][] = [
+        [this.p1, 0],
+        [this.p2, 1],
+      ];
+      for (const [p, i] of spillere) {
+        if (Math.hypot(p.x - f.x, p.y - f.y) > p.r + f.r) continue;
+        if (i === maoneIdx && p.vy > 60 && p.y < f.y - 8) {
+          this.drepFiende(f);
+          p.vy = -JUMP * 0.7;
+          break;
+        }
+        return this.respawn("Fienden tok dere! Prøv igjen.");
+      }
+    }
+    this.fiender = this.fiender.filter((f) => f.levende || f.dor < 0.7);
+  }
+
+  private drepFiende(f: Fiende) {
+    if (!f.levende) return;
+    f.levende = false;
+    f.dor = 0;
+    f.vx = 0;
+  }
+
+
   private respawn(msg: string) {
     const [sx, sy] = this.level.start;
     this.p1 = mk(sx, sy);
     this.p2 = mk(sx + 90, sy);
+    this.fiender = (this.level.fiender ?? []).map(([fx, fy]) => ({
+      x: fx,
+      y: fy,
+      vx: 0,
+      vy: 0,
+      r: 30,
+      facing: -1,
+      levende: true,
+      bob: Math.random() * 6,
+      dor: 0,
+    }));
     this.state.melding = msg;
     this.push();
   }
+
 
   private hazards() {
     for (const f of this.level.farer) {
@@ -868,7 +1052,9 @@ export class Game {
       ctx.stroke();
     });
 
+    this.drawFiender();
     this.drawEffects();
+
     this.drawRope();
     drawCreature(ctx, this.pair.en, this.p1.x, this.p1.y, this.p1.r, this.p1.facing, this.p1.bob);
     drawCreature(ctx, this.pair.to, this.p2.x, this.p2.y, this.p2.r, this.p2.facing, this.p2.bob);
@@ -898,7 +1084,82 @@ export class Game {
     this.drawNight(W, H);
   }
 
+  /** Den brune vingeskyggen fra tegningen. */
+  private drawFiender() {
+    const ctx = this.ctx;
+    for (const f of this.fiender) {
+      const dø = !f.levende;
+      const liv = dø ? Math.max(0, 1 - f.dor / 0.7) : 1;
+      const flakse = Math.sin(f.bob) * 0.18;
+      ctx.save();
+      ctx.globalAlpha = liv;
+      ctx.translate(f.x, f.y + (dø ? f.dor * 60 : 0));
+      ctx.scale(f.facing < 0 ? -1 : 1, dø ? -1 : 1);
+      ctx.rotate(dø ? f.dor * 1.6 : 0);
+
+      // bein
+      ctx.strokeStyle = "#3a2a20";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-12, 6);
+      ctx.lineTo(-12, 34);
+      ctx.moveTo(12, 6);
+      ctx.lineTo(12, 34);
+      ctx.stroke();
+
+      // vinger (brede, spisse — som på tegningen)
+      ctx.fillStyle = "#7b3a26";
+      ctx.beginPath();
+      ctx.moveTo(0, -16);
+      ctx.lineTo(-62, -6 + flakse * 40);
+      ctx.quadraticCurveTo(-34, 14, -6, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, -16);
+      ctx.lineTo(62, -6 + flakse * 40);
+      ctx.quadraticCurveTo(34, 14, 6, 8);
+      ctx.closePath();
+      ctx.fill();
+
+      // kropp
+      ctx.fillStyle = "#5e2c1c";
+      ctx.beginPath();
+      ctx.ellipse(0, -6, 17, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // blå topp
+      ctx.fillStyle = "#8fc9e8";
+      ctx.beginPath();
+      ctx.moveTo(0, -34);
+      ctx.quadraticCurveTo(9, -22, 0, -18);
+      ctx.quadraticCurveTo(-9, -22, 0, -34);
+      ctx.fill();
+
+      // gule øyne
+      for (const ox of [-9, 9]) {
+        ctx.fillStyle = "#f5d02a";
+        ctx.beginPath();
+        ctx.ellipse(ox, -18, 5, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#e2611a";
+        ctx.beginPath();
+        ctx.ellipse(ox, -18, 2.4, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // munn
+      ctx.strokeStyle = "#2a1a12";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, -6, 12, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   private drawEffects() {
+
     const ctx = this.ctx;
     for (const e of this.effects) {
       const liv = 1 - e.t / e.dur;
