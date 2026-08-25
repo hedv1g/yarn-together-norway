@@ -1052,7 +1052,9 @@ export class Game {
       ctx.stroke();
     });
 
+    this.drawFiender();
     this.drawEffects();
+
     this.drawRope();
     drawCreature(ctx, this.pair.en, this.p1.x, this.p1.y, this.p1.r, this.p1.facing, this.p1.bob);
     drawCreature(ctx, this.pair.to, this.p2.x, this.p2.y, this.p2.r, this.p2.facing, this.p2.bob);
