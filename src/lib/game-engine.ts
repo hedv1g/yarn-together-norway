@@ -565,6 +565,20 @@ export class Game {
       owner: f[5] as 0 | 1,
     }));
     this.natt = this.t + (s.natt ?? 0);
+    if (s.fi) {
+      this.fiender = s.fi.map((f, i) => ({
+        x: f[0],
+        y: f[1],
+        vx: 0,
+        vy: 0,
+        r: 30,
+        facing: f[2] || -1,
+        levende: f[3] === 1,
+        bob: this.fiender[i]?.bob ?? 0,
+        dor: 0,
+      }));
+    }
+
     if (s.mod) {
       this.p1.fly = this.t + s.mod[0];
       this.p1.sleep = this.t + s.mod[1];
