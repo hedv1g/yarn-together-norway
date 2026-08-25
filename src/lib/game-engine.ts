@@ -317,7 +317,19 @@ export class Game {
     this.p2 = mk(sx + 90, sy);
     this.taken = this.level.garn.map(() => false);
     this.effects = [];
+    this.fiender = (this.level.fiender ?? []).map(([fx, fy]) => ({
+      x: fx,
+      y: fy,
+      vx: 0,
+      vy: 0,
+      r: 30,
+      facing: -1,
+      levende: true,
+      bob: Math.random() * 6,
+      dor: 0,
+    }));
     this.natt = 0;
+
     this.state = {
       levelIndex: i,
       garn: 0,
