@@ -105,6 +105,12 @@ export const LEVELS: Level[] = [
     ],
 
     mal: { x: 2440, y: 640, w: 120, h: 120 },
+    fiender: [
+      [660, 760],
+      [1600, 660],
+      [2300, 720],
+    ],
+
   },
   {
     navn: "3. Gifttoppen",
