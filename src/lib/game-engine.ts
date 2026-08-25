@@ -14,7 +14,10 @@ export type Level = {
   farer: Rect[];
   garn: [number, number][];
   mal: Rect;
+  /** Fiender som går mot dere når de ser dere. */
+  fiender?: [number, number][];
 };
+
 
 export const LEVELS: Level[] = [
   {
