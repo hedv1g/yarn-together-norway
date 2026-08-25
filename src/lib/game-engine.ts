@@ -864,9 +864,21 @@ export class Game {
     const [sx, sy] = this.level.start;
     this.p1 = mk(sx, sy);
     this.p2 = mk(sx + 90, sy);
+    this.fiender = (this.level.fiender ?? []).map(([fx, fy]) => ({
+      x: fx,
+      y: fy,
+      vx: 0,
+      vy: 0,
+      r: 30,
+      facing: -1,
+      levende: true,
+      bob: Math.random() * 6,
+      dor: 0,
+    }));
     this.state.melding = msg;
     this.push();
   }
+
 
   private hazards() {
     for (const f of this.level.farer) {
