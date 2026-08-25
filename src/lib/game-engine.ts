@@ -726,6 +726,12 @@ export class Game {
         Math.max(0, this.p2.fly - this.t),
         Math.max(0, this.p2.sleep - this.t),
       ],
+      fi: this.fiender.map((f) => [
+        Math.round(f.x),
+        Math.round(f.y),
+        f.facing,
+        f.levende ? 1 : 0,
+      ]),
     };
   }
 
@@ -741,6 +747,104 @@ export class Game {
       }
     });
   }
+
+  /** Fiendene: går mot dere når de ser dere, kan ikke hoppe, og dør av visse krefter. */
+  private tickFiender(dt: number) {
+    if (!this.fiender.length) return;
+    const solids = this.solids();
+    const maoneIdx = this.pair.en.name === "Måone" ? 0 : this.pair.to.name === "Måone" ? 1 : -1;
+
+    for (const f of this.fiender) {
+      if (!f.levende) {
+        f.dor += dt;
+        continue;
+      }
+      f.bob += dt * 6;
+
+      // Ser den en spiller? Da går den mot den.
+      let mål: Player | null = null;
+      let best = FIENDE_SYN;
+      for (const p of [this.p1, this.p2]) {
+        const d = Math.abs(p.x - f.x);
+        if (d < best && Math.abs(p.y - f.y) < 220) {
+          best = d;
+          mål = p;
+        }
+      }
+      if (mål) {
+        f.facing = Math.sign(mål.x - f.x) || f.facing;
+        f.vx = f.facing * FIENDE_FART;
+      } else {
+        f.vx *= 0.88;
+      }
+
+      // Vannrett: stopper mot vegger og ved kanten (den kan ikke hoppe).
+      if (Math.abs(f.vx) > 1) {
+        const nx = f.x + f.vx * dt;
+        const framme = nx + Math.sign(f.vx) * f.r;
+        const blokk = solids.some((r) => boks(nx, f.y, f.r, r));
+        const bakke = solids.some(
+          (r) => framme > r.x && framme < r.x + r.w && f.y + f.r + 10 > r.y && f.y < r.y + r.h,
+        );
+        if (blokk || !bakke) f.vx = 0;
+        else f.x = nx;
+      }
+
+      // Loddrett: tyngdekraft, men aldri hopp.
+      f.vy += G * dt;
+      f.y += f.vy * dt;
+      for (const r of solids) {
+        if (!boks(f.x, f.y, f.r, r)) continue;
+        if (f.vy > 0) f.y = r.y - f.r;
+        else f.y = r.y + r.h + f.r;
+        f.vy = 0;
+      }
+      if (f.y > this.level.hoyde + 300) f.levende = false;
+
+      // Dør av: blått lyn, ild, snøball, gift — eller Måone som hopper på den.
+      for (const e of this.effects) {
+        if (e.kind === "blattlyn" && Math.abs(e.x - f.x) < 70 && Math.abs(e.y - f.y) < 420) {
+          this.drepFiende(f);
+        } else if (
+          e.kind === "ild" &&
+          Math.abs(e.x - f.x) < 100 &&
+          f.y > e.y - 90 &&
+          f.y < e.y + 40
+        ) {
+          this.drepFiende(f);
+        } else if (e.kind === "snoball" && Math.hypot(e.x - f.x, e.y - f.y) < f.r + 12) {
+          this.drepFiende(f);
+        } else if (e.kind === "gift" && Math.abs(e.x - f.x) < 110 && Math.abs(e.y - f.y) < 80) {
+          this.drepFiende(f);
+        }
+      }
+      if (!f.levende) continue;
+
+      // Kontakt med spillerne.
+      const spillere: [Player, number][] = [
+        [this.p1, 0],
+        [this.p2, 1],
+      ];
+      for (const [p, i] of spillere) {
+        if (Math.hypot(p.x - f.x, p.y - f.y) > p.r + f.r) continue;
+        if (i === maoneIdx && p.vy > 60 && p.y < f.y - 8) {
+          this.drepFiende(f);
+          p.vy = -JUMP * 0.7;
+          break;
+        }
+        return this.respawn("Fienden tok dere! Prøv igjen.");
+      }
+    }
+    this.fiender = this.fiender.filter((f) => f.levende || f.dor < 0.7);
+  }
+
+  private drepFiende(f: Fiende) {
+    if (!f.levende) return;
+    f.levende = false;
+    f.dor = 0;
+    f.vx = 0;
+  }
+
 
   private respawn(msg: string) {
     const [sx, sy] = this.level.start;
