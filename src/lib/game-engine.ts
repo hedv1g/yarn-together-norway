@@ -1401,7 +1401,13 @@ function mk(x: number, y: number): Player {
   };
 }
 
+/** Sirkel/boks-treff for fiender. */
+function boks(x: number, y: number, r: number, b: Rect) {
+  return x + r > b.x && x - r < b.x + b.w && y + r > b.y && y - r < b.y + b.h;
+}
+
 function hit(p: Player, r: Rect) {
+
   return p.x + p.r > r.x && p.x - p.r < r.x + r.w && p.y + p.r > r.y && p.y - p.r < r.y + r.h;
 }
 
