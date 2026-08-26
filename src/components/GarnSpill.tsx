@@ -432,6 +432,11 @@ function Meny({
             <p>Ankre (⚓) = stå fast så partneren kan svinge i garnet.</p>
             <p>Begge må stå i målet for å fullføre nivået.</p>
             <p>Kraftknapper: trykk ikonene nederst (eller 1–3 og 8–0 på tastatur).</p>
+            <p>
+              Fiender går mot dere. De forsvinner av Bearys blå lyn, Fozyls ild, Pingus snø, Gifts
+              gift — eller når Måone hopper på dem.
+            </p>
+
           </div>
         </div>
 
