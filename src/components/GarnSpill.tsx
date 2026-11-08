@@ -441,7 +441,26 @@ function Meny({
           </div>
         </div>
 
-        <button className="btn-garn mt-8 w-full sm:w-auto" onClick={startLokalt}>
+        <h2 className="mt-9 font-display text-2xl text-foreground">Velg bane</h2>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {LEVELS.map((l, i) => (
+            <button
+              key={l.navn}
+              onClick={() => startLokalt(i)}
+              className="rounded-3xl border border-border bg-card/50 p-4 text-left transition-colors hover:border-accent/60"
+            >
+              <p className="font-display text-lg text-foreground">{l.navn}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{l.hint}</p>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                {l.garn.length} garnnøster
+                {l.fiender?.length ? ` · ${l.fiender.length} fiender` : ""}
+                {l.farer.length ? " · farer" : ""}
+              </p>
+            </button>
+          ))}
+        </div>
+
+        <button className="btn-garn mt-8 w-full sm:w-auto" onClick={() => startLokalt(0)}>
           Spill på samme skjerm
         </button>
       </div>
