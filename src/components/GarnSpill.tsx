@@ -78,9 +78,10 @@ export default function GarnSpill() {
       <Meny
         pair={pair}
         setPair={setPair}
-        startLokalt={() => {
+        startLokalt={(i = 0) => {
           setMode("local");
           setKode("");
+          setNivaa(i);
           setSkjerm("spill");
         }}
         lagRom={() => {
@@ -343,7 +344,7 @@ function Meny({
 }: {
   pair: Pair;
   setPair: (p: Pair) => void;
-  startLokalt: () => void;
+  startLokalt: (nivaa?: number) => void;
   lagRom: () => void;
   blimed: (kode: string) => void;
 }) {
